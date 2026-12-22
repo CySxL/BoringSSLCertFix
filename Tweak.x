@@ -4,23 +4,27 @@
 typedef struct __SecCertificate *SecCertificateRef;
 extern SecCertificateRef SecCertificateCreateWithBytes(CFAllocatorRef, const uint8_t *, CFIndex);
 
-static CFArrayRef (*orig_copy_certs)(id, void *);
-static int (*sk_num)(const void *);
-static void *(*sk_value)(const void *, int);
 static const uint8_t *(*buffer_data)(const void *);
 static size_t (*buffer_len)(const void *);
 
+// https://github.com/google/boringssl/blob/44fd7610cb31e1be32736ed9028073f446cc6976/crypto/stack/stack.cc#L31-L34
+typedef struct {
+    size_t num;
+    void **data;
+} StackHeader;
+
+static CFArrayRef (*orig_copy_certs)(id, void *);
 static CFArrayRef hooked_copy_certs(id ctx, void *certs) {
-    if (certs && sk_num(certs) > 0) {
-        void *leaf = sk_value(certs, 0);
-        if (leaf) {
-            SecCertificateRef cert = SecCertificateCreateWithBytes(
-                kCFAllocatorDefault,
-                buffer_data(leaf),
-                (CFIndex)buffer_len(leaf)
-            );
-            if (!cert) return NULL;
-            CFRelease(cert);
+    if (certs) {
+        const StackHeader *stack = (const StackHeader *)certs;
+        if (stack->num > 0 && stack->data) {
+            const void *leaf = stack->data[0];
+            if (leaf) {
+                // validate leaf
+                SecCertificateRef cert = SecCertificateCreateWithBytes(kCFAllocatorDefault, buffer_data(leaf), (CFIndex)buffer_len(leaf));
+                if (!cert) return NULL; // leaf invalid, reject
+                CFRelease(cert);
+            }
         }
     }
     return orig_copy_certs(ctx, certs);
@@ -30,13 +34,11 @@ static CFArrayRef hooked_copy_certs(id ctx, void *certs) {
     MSImageRef image = MSGetImageByName("/usr/lib/libboringssl.dylib");
     if (!image) return;
 
-    sk_num = (int (*)(const void *))MSFindSymbol(image, "_sk_num");
-    sk_value = (void *(*)(const void *, int))MSFindSymbol(image, "_sk_value");
     buffer_data = (const uint8_t *(*)(const void *))MSFindSymbol(image, "_CRYPTO_BUFFER_data");
     buffer_len = (size_t (*)(const void *))MSFindSymbol(image, "_CRYPTO_BUFFER_len");
     void *target = MSFindSymbol(image, "_boringssl_helper_copy_certificates_from_CRYPTO_BUFFERs");
 
-    if (!sk_num || !sk_value || !buffer_data || !buffer_len || !target) return;
+    if (!buffer_data || !buffer_len || !target) return;
 
     MSHookFunction(target, (void *)hooked_copy_certs, (void **)&orig_copy_certs);
 }
