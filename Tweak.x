@@ -1,4 +1,5 @@
 #import <CoreFoundation/CoreFoundation.h>
+#import <dlfcn.h>
 #import <substrate.h>
 
 typedef struct __SecCertificate *SecCertificateRef;
@@ -31,6 +32,9 @@ static CFArrayRef hooked_copy_certs(id ctx, void *certs) {
 }
 
 %ctor {
+    // iOS 16 loads libboringssl after tweaks, and MSGetImageByName only sees loaded images
+    dlopen("/usr/lib/libboringssl.dylib", RTLD_LAZY);
+
     MSImageRef image = MSGetImageByName("/usr/lib/libboringssl.dylib");
     if (!image) return;
 
