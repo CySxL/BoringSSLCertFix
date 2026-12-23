@@ -8,3 +8,5 @@ Patched in:
 - iOS/iPadOS 18.7.13 (22H401)
 - iPadOS 26.7.5 (23H250)
 - iPadOS 17.7.12 (21H472)
+
+Also see: [MobileBackupFix](https://github.com/iCrazeiOS/MobileBackupFix) (CVE-2026-145459 fix backport)
