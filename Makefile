@@ -1,7 +1,6 @@
 ARCHS = arm64 arm64e
 INSTALL_TARGET_PROCESSES = SpringBoard
-export SDKVERSION = 14.5
-export PREFIX = $(THEOS)/toolchain/Xcode16.xctoolchain/usr/bin/
+TARGET := iphone:clang:16.5:14.0
 
 include $(THEOS)/makefiles/common.mk
 
