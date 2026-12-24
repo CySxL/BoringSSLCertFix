@@ -1,5 +1,7 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <dlfcn.h>
+#import <mach-o/dyld.h>
+#import <string.h>
 #import <substrate.h>
 
 typedef struct __SecCertificate *SecCertificateRef;
@@ -31,18 +33,38 @@ static CFArrayRef hooked_copy_certs(id ctx, void *certs) {
     return orig_copy_certs(ctx, certs);
 }
 
-%ctor {
-    // iOS 16 loads libboringssl after tweaks, and MSGetImageByName only sees loaded images
-    dlopen("/usr/lib/libboringssl.dylib", RTLD_LAZY);
+static BOOL registering;
+static void (*set_thread_safety)(long);
 
-    MSImageRef image = MSGetImageByName("/usr/lib/libboringssl.dylib");
-    if (!image) return;
+static void image_added(const struct mach_header *header, intptr_t slide) {
+    if (orig_copy_certs) return;
 
+    Dl_info info;
+    if (!dladdr(header, &info) || !info.dli_fname || strcmp(info.dli_fname, "/usr/lib/libboringssl.dylib") != 0) return;
+
+    MSImageRef image = (MSImageRef)header;
     buffer_data = (const uint8_t *(*)(const void *))MSFindSymbol(image, "_CRYPTO_BUFFER_data");
     buffer_len = (size_t (*)(const void *))MSFindSymbol(image, "_CRYPTO_BUFFER_len");
     void *target = MSFindSymbol(image, "_boringssl_helper_copy_certificates_from_CRYPTO_BUFFERs");
 
+    // a failed lookup in here would show up as an error from the caller's dlopen
+    dlerror();
+
     if (!buffer_data || !buffer_len || !target) return;
 
+    // ElleKit allocates while other threads are suspended, which can deadlock once the
+    // process is running. Nothing can call into a library that is still being loaded.
+    BOOL late = !registering && set_thread_safety;
+    if (late) set_thread_safety(0);
     MSHookFunction(target, (void *)hooked_copy_certs, (void **)&orig_copy_certs);
+    if (late) set_thread_safety(1);
+}
+
+%ctor {
+    set_thread_safety = (void (*)(long))dlsym(RTLD_DEFAULT, "EKEnableThreadSafety");
+
+    // also called for every image that is already loaded
+    registering = YES;
+    _dyld_register_func_for_add_image(image_added);
+    registering = NO;
 }
