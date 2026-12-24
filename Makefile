@@ -6,7 +6,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = BoringSSLCertFix
 
-BoringSSLCertFix_FILES = Tweak.x
+BoringSSLCertFix_FILES = Tweak.c
 BoringSSLCertFix_CFLAGS = -fobjc-arc
 BoringSSLCertFix_LIBRARIES = substrate
 BoringSSLCertFix_FRAMEWORKS = CoreFoundation Security
