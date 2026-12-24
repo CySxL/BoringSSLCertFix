@@ -2,6 +2,8 @@
 
 Backport of the [CVE-2026-114015](https://support.apple.com/en-us/150284) BoringSSL leaf certificate validation fix to older iOS versions.
 
+Supports every vulnerable version (12.0 - 27.3)
+
 Patched in:
 
 - iOS/iPadOS 27.3.1 (24C101)

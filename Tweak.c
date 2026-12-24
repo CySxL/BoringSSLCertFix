@@ -42,7 +42,9 @@ static void attempt_hook(void) {
 
     buffer_data = (const uint8_t *(*)(const void *))MSFindSymbol(image, "_CRYPTO_BUFFER_data");
     buffer_len = (size_t (*)(const void *))MSFindSymbol(image, "_CRYPTO_BUFFER_len");
-    void *target = MSFindSymbol(image, "_boringssl_helper_copy_certificates_from_CRYPTO_BUFFERs");
+
+    void *target = MSFindSymbol(image, "_boringssl_helper_copy_certificates_from_CRYPTO_BUFFERs"); // ios 13-27
+    if (!target) target = MSFindSymbol(image, "_boringssl_context_extract_certificates_from_CRYPTO_BUFFERs"); // ios 12
 
     if (!buffer_data || !buffer_len || !target) return;
 
