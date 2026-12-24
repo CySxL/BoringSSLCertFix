@@ -33,6 +33,8 @@ static CFArrayRef hooked_copy_certs(void *ctx, void *certs) {
 }
 
 static BOOL hooked = NO;
+static BOOL registering = NO;
+static void (*set_thread_safety)(long);
 
 static void attempt_hook(void) {
     if (hooked) return;
@@ -46,9 +48,17 @@ static void attempt_hook(void) {
     void *target = MSFindSymbol(image, "_boringssl_helper_copy_certificates_from_CRYPTO_BUFFERs"); // ios 13-27
     if (!target) target = MSFindSymbol(image, "_boringssl_context_extract_certificates_from_CRYPTO_BUFFERs"); // ios 12
 
+    // a failed lookup in here would show up as an error from the caller's dlopen
+    dlerror();
+
     if (!buffer_data || !buffer_len || !target) return;
 
+    // ElleKit allocates while other threads are suspended, which can deadlock once the
+    // process is running. Nothing can call into a library that is still being loaded.
+    BOOL late = !registering && set_thread_safety;
+    if (late) set_thread_safety(0);
     MSHookFunction(target, (void *)hooked_copy_certs, (void **)&orig_copy_certs);
+    if (late) set_thread_safety(1);
     hooked = YES;
 }
 
@@ -63,5 +73,10 @@ static void on_image_added(const struct mach_header *mh, intptr_t slide) {
 }
 
 __attribute__((constructor)) static void init(void) {
+    set_thread_safety = (void (*)(long))dlsym(RTLD_DEFAULT, "EKEnableThreadSafety");
+
+    // also called for every image that is already loaded
+    registering = YES;
     _dyld_register_func_for_add_image(on_image_added);
+    registering = NO;
 }
