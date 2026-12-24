@@ -1,5 +1,7 @@
-#import <CoreFoundation/CoreFoundation.h>
-#import <substrate.h>
+#include <CoreFoundation/CoreFoundation.h>
+#include <dlfcn.h>
+#include <mach-o/dyld.h>
+#include <substrate.h>
 
 typedef struct __SecCertificate *SecCertificateRef;
 extern SecCertificateRef SecCertificateCreateWithBytes(CFAllocatorRef, const uint8_t *, CFIndex);
@@ -13,8 +15,8 @@ typedef struct {
     void **data;
 } StackHeader;
 
-static CFArrayRef (*orig_copy_certs)(id, void *);
-static CFArrayRef hooked_copy_certs(id ctx, void *certs) {
+static CFArrayRef (*orig_copy_certs)(void *, void *);
+static CFArrayRef hooked_copy_certs(void *ctx, void *certs) {
     if (certs) {
         const StackHeader *stack = (const StackHeader *)certs;
         if (stack->num > 0 && stack->data) {
@@ -30,7 +32,11 @@ static CFArrayRef hooked_copy_certs(id ctx, void *certs) {
     return orig_copy_certs(ctx, certs);
 }
 
-%ctor {
+static BOOL hooked = NO;
+
+static void attempt_hook(void) {
+    if (hooked) return;
+
     MSImageRef image = MSGetImageByName("/usr/lib/libboringssl.dylib");
     if (!image) return;
 
@@ -41,4 +47,19 @@ static CFArrayRef hooked_copy_certs(id ctx, void *certs) {
     if (!buffer_data || !buffer_len || !target) return;
 
     MSHookFunction(target, (void *)hooked_copy_certs, (void **)&orig_copy_certs);
+    hooked = YES;
+}
+
+static void on_image_added(const struct mach_header *mh, intptr_t slide) {
+    if (hooked) return;
+
+    Dl_info info;
+    if (!dladdr(mh, &info) || !info.dli_fname) return;
+    if (!strstr(info.dli_fname, "libboringssl.dylib")) return;
+
+    attempt_hook();
+}
+
+__attribute__((constructor)) static void init(void) {
+    _dyld_register_func_for_add_image(on_image_added);
 }
